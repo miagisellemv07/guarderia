@@ -20,6 +20,7 @@ INK = "#152724"
 MUTED = "#49645c"
 MINT = "#c5f3d5"
 CORAL = "#a92929"
+AMBER = "#73410c"
 
 
 class Demo:
@@ -63,6 +64,9 @@ class Demo:
                  fg=MUTED, padx=14).pack(side="left", pady=(9, 0))
         self.open_button = self.button(header, "Abrir otro video", self.choose_video, NAVY, "#fff")
         self.open_button.pack(side="right")
+        self.sample_button = self.button(header, "Caso 1 · Video original", self.open_sample,
+                                         "#dcece3", NAVY)
+        self.sample_button.pack(side="right", padx=(0, 8))
 
         content = tk.Frame(root, bg=PAPER, padx=24, pady=8)
         content.pack(fill="both", expand=True)
@@ -94,8 +98,11 @@ class Demo:
         panel.pack_propagate(False)
         tk.Label(panel, text="Detecciones", bg="#fff", fg=INK,
                  font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        self.case_label = tk.Label(panel, bg="#fff", fg=MUTED, font=("Segoe UI", 10))
+        self.case_label.pack(anchor="w", pady=(2, 0))
         self.signal = tk.Label(panel, text="Analizando video", bg="#e4eee7", fg=MUTED,
-                               font=("Segoe UI", 11, "bold"), padx=8, pady=8, anchor="w")
+                               font=("Segoe UI", 11, "bold"), padx=8, pady=8, anchor="w",
+                               justify="left", wraplength=218)
         self.signal.pack(fill="x", pady=(10, 4))
         tk.Label(panel, textvariable=self.status, wraplength=225, justify="left", bg="#fff",
                  fg=MUTED, font=("Segoe UI", 10)).pack(fill="x", pady=4, anchor="w")
@@ -103,7 +110,8 @@ class Demo:
         self.progress.pack(fill="x", pady=4)
         self.event_panel = tk.Frame(panel, bg="#fff")
         self.event_panel.pack(fill="both", expand=True, pady=(10, 0))
-        tk.Label(panel, text="Cian · labios y pieza\nVerde · puntos de los dedos\nRojo · alerta activa",
+        tk.Label(panel, text="Cian · labios y contorno\nVerde · puntos de los dedos\n"
+                             "Rojo · posible objeto\nÁmbar · revisar acercamiento de mano",
                  justify="left", bg="#fff", fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
 
         footer = tk.Label(root, text="OpenCV + MediaPipe  •  Prototipo de apoyo a la supervisión",
@@ -111,7 +119,7 @@ class Demo:
                           font=("Segoe UI", 9))
         footer.pack(fill="x")
         self.root.after(70, self.poll)
-        self.root.after(100, lambda: self.start_analysis(None))
+        self.root.after(100, self.open_sample)
 
     @staticmethod
     def button(parent, text, command, background, foreground):
@@ -123,9 +131,12 @@ class Demo:
         selected = filedialog.askopenfilename(title="Elegir video",
             filetypes=[("Videos", "*.mp4 *.mov *.avi *.mkv *.webm"), ("Todos", "*.*")])
         if selected:
-            self.start_analysis(Path(selected))
+            self.start_analysis(Path(selected), case=2)
 
-    def start_analysis(self, source):
+    def open_sample(self):
+        self.start_analysis(None, case=1)
+
+    def start_analysis(self, source, case):
         self.pause()
         if self.capture is not None:
             self.capture.release()
@@ -134,11 +145,14 @@ class Demo:
         self.clock.set("00.00 / 00.00 s")
         self.draw()
         self.open_button.configure(state="disabled")
+        self.sample_button.configure(state="disabled")
         self.play_button.configure(state="disabled")
         self.restart_button.configure(state="disabled")
         self.seek.state(["disabled"])
         self.signal.configure(text="Analizando video", bg="#e4eee7", fg=MUTED)
-        self.status.set("Buscando el rostro, las manos y la pieza azul.")
+        self.case_label.configure(text="Caso 1 · Pieza azul" if case == 1 else
+                                  "Caso 2 · Objetos de colores variados")
+        self.status.set("Buscando el rostro, las manos y los contornos de objetos.")
         self.progress["value"] = 0
         for control in self.event_panel.winfo_children():
             control.destroy()
@@ -146,8 +160,11 @@ class Demo:
         def run():
             try:
                 input_path = source or download(SAMPLE_URL, SAMPLE)
-                output = CACHE / ("resultado.mp4" if source is None else "video-analizado.mp4")
-                events = analyze(input_path, output, lambda value: self.messages.put(("progress", value)))
+                output = CACHE / ("caso-1.mp4" if case == 1 else "caso-2.mp4")
+                if input_path.resolve() == output.resolve():
+                    output = output.with_name(output.stem + "-reanalizado.mp4")
+                events = analyze(input_path, output, lambda value: self.messages.put(("progress", value)),
+                                 case=case)
                 self.messages.put(("done", (output, events)))
             except Exception as error:
                 self.messages.put(("error", str(error)))
@@ -166,6 +183,7 @@ class Demo:
                 self.load(*data)
             elif kind == "error":
                 self.open_button.configure(state="normal")
+                self.sample_button.configure(state="normal")
                 self.status.set(data)
                 self.signal.configure(text="Análisis interrumpido", fg=CORAL)
                 messagebox.showerror("Guardería", data)
@@ -180,20 +198,21 @@ class Demo:
         self.total = int(self.capture.get(cv2.CAP_PROP_FRAME_COUNT))
         self.seek.configure(to=max(1, self.total - 1))
         self.seek.state(["!disabled"])
-        for button in (self.open_button, self.play_button, self.restart_button):
+        for button in (self.open_button, self.sample_button, self.play_button, self.restart_button):
             button.configure(state="normal")
         count = len(events)
         self.status.set(f"{count} {'evento marcado' if count == 1 else 'eventos marcados'}. "
-                        "Selecciona una alerta para ir a ese momento." if count else
-                        "El video terminó sin alertas.")
+                        "Selecciona un evento para ir a ese momento." if count else
+                        "El análisis terminó sin eventos marcados.")
         event_list = tk.Listbox(self.event_panel, bg="#f3f8f4", fg=INK, borderwidth=0,
                                 highlightthickness=0, font=("Segoe UI", 11),
                                 activestyle="none", selectbackground=MINT, selectforeground=INK,
                                 height=min(max(1, count), 8))
         if count:
             event_list.pack(fill="x")
-            for number, event in enumerate(events, 1):
-                event_list.insert("end", f"Alerta {number}    {event.start:05.2f} s")
+            for event in events:
+                label = "Posible objeto" if event.kind == "objeto" else "Revisar mano"
+                event_list.insert("end", f"{label}    {event.start:05.2f} s")
 
             def goto_event(event):
                 selected = event_list.curselection()
@@ -221,9 +240,14 @@ class Demo:
         self.updating_seek = True
         self.seek.set(index)
         self.updating_seek = False
-        alert = any(event.start <= seconds <= event.end for event in self.events)
-        self.signal.configure(text="Objeto cerca de la boca" if alert else "Sin alerta activa",
-                              bg="#ffe9e5" if alert else "#e4eee7", fg=CORAL if alert else MUTED)
+        active = next((event for event in self.events if event.start - 0.001 <= seconds
+                       <= event.end + 0.001), None)
+        if active and active.kind == "objeto":
+            self.signal.configure(text="Posible objeto cerca de la boca", bg="#ffe9e5", fg=CORAL)
+        elif active:
+            self.signal.configure(text="Revisar mano cerca de la boca", bg="#fff1d1", fg=AMBER)
+        else:
+            self.signal.configure(text="Sin alerta activa", bg="#e4eee7", fg=MUTED)
         self.draw()
 
     def draw(self):

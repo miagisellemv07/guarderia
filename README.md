@@ -1,6 +1,11 @@
 # Guardería
 
-Prototipo de visión artificial que marca cuándo un objeto azul sostenido con la mano se acerca a la boca de una persona en la zona vigilada. La demo usa un clip de 10 segundos con un niño, un adulto y una pieza azul. El sistema está calibrado para esa escena y apoya la observación de quien supervisa.
+Prototipo de visión artificial que marca acercamientos entre una mano, un posible objeto y la boca de una persona en la zona vigilada. Apoya la observación de quien supervisa.
+
+## Casos
+
+- **Caso 1 · Video original**. Usa el clip de 10 segundos con un niño, un adulto y una pieza azul. El perfil de detección azul corresponde a la versión etiquetada como `caso-1`.
+- **Caso 2 · Abrir otro video**. Busca contornos de objetos coloreados, claros y oscuros cerca de los dedos. La marca roja indica un **posible objeto**. La marca ámbar indica un **acercamiento de mano para revisar** cuando no hay un contorno de objeto asociado.
 
 ## Ejecutar en Windows
 
@@ -12,24 +17,24 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe demo.py
 ```
 
-La primera ejecución descarga los modelos de MediaPipe y el video de muestra. Tras analizar el clip, la ventana se detiene en el primer evento. **Volver al inicio** y **Reproducir** muestran la secuencia completa. Selecciona una alerta en el panel para saltar a ese momento. **Abrir otro video** analiza un archivo local con la misma configuración.
+La primera ejecución descarga los modelos de MediaPipe y el video de muestra. Tras analizar el clip, la ventana se detiene en el primer evento. **Volver al inicio** y **Reproducir** muestran la secuencia completa. Selecciona un evento en el panel para saltar a ese momento. **Caso 1 · Video original** vuelve a cargar la muestra.
 
 Para producir un MP4 anotado sin la interfaz:
 
 ```powershell
 .\.venv\Scripts\python.exe detector.py
-.\.venv\Scripts\python.exe detector.py --video muestra.mp4 --salida analizado.mp4 --diagnostico cuadros.csv
+.\.venv\Scripts\python.exe detector.py --caso 2 --video muestra.mp4 --salida analizado.mp4 --diagnostico cuadros.csv
 ```
 
-La salida de la demo se guarda en `.demo/resultado.mp4`. El CSV opcional recoge los segundos, la presencia de rostro y manos, las distancias normalizadas y el estado de alerta por cuadro. Si cambia el encuadre, `--franja 0.30 0.57` permite ajustar el intervalo vertical admitido para la nariz del rostro que se sigue.
+La interfaz guarda el video anotado en `.demo/caso-1.mp4` o `.demo/caso-2.mp4`. El CSV opcional recoge los segundos, la presencia de rostro y manos, las distancias normalizadas y el estado de alerta por cuadro. Si cambia el encuadre, `--franja 0.30 0.57` permite ajustar el intervalo vertical admitido para la nariz del rostro que se sigue.
 
 ## Cómo detecta la aproximación
 
-- **MediaPipe Face Landmarker** localiza los labios. La franja vertical y la continuidad de la posición ayudan a seguir al niño del clip, con el adulto al fondo.
+- **MediaPipe Face Landmarker** localiza los labios. En el Caso 1 la franja vertical ayuda a seguir al niño del clip. En el Caso 2 se prioriza inicialmente el rostro más prominente dentro de la zona y después se sigue su posición.
 - **MediaPipe Hand Landmarker** localiza los dedos. El sistema relaciona la pieza con la mano mediante la distancia a su contorno y tolera pérdidas breves de la mano.
-- **OpenCV** recorta una región de interés alrededor de la boca, segmenta azules en HSV, limpia la máscara con operaciones morfológicas y extrae contornos. Las distancias se normalizan con el tamaño del rostro.
+- **OpenCV** analiza una región de interés alrededor de la boca. El Caso 1 segmenta los azules en HSV. El Caso 2 combina saturación, contraste local, bordes y una referencia visual tomada de la palma para buscar candidatos en distintas condiciones de color. Ambos limpian las máscaras, extraen contornos y normalizan las distancias con el tamaño del rostro.
 - La alerta requiere varios cuadros consecutivos de aproximación. Se mantiene brevemente cuando el objeto sale de la zona o deja de verse para evitar parpadeos.
 
-El análisis usa una cámara y una región vigilada por vez. El alcance de la demo es un objeto azul visible y una toma similar a la del video. La alerta indica cercanía basada en la imagen, sin inferir ingestión ni clasificar el peligro de la pieza.
+El análisis sigue a una persona por vez. La precisión depende de la visibilidad de los dedos y los labios y del contraste de la pieza con la mano y el fondo. El aviso estima cercanía en la imagen. La supervisión y la identificación del peligro corresponden a la persona que revisa el evento.
 
 Video de prueba: [Kid Putting Toys in Mouth, Keira Burton en Pexels](https://www.pexels.com/video/kid-putting-toys-in-mouth-6622671/).
