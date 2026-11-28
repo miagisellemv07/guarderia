@@ -6,6 +6,7 @@ Prototipo de visión artificial que marca acercamientos entre una mano, un posib
 
 - **Caso 1 · Video original**. Usa el clip de 10 segundos con un niño, un adulto y una pieza azul. El perfil de detección azul corresponde a la versión etiquetada como `caso-1`.
 - **Caso 2 · Abrir otro video**. Busca contornos de objetos coloreados, claros y oscuros cerca de los dedos. La marca roja indica un **posible objeto**. La marca ámbar indica un **acercamiento de mano para revisar** cuando no hay un contorno de objeto asociado.
+- **Caso 3 · Interacción**. Usa MediaPipe Pose para seguir hombros, codos y muñecas. Estima el movimiento de cada muñeca respecto de los hombros y lo normaliza por el tamaño del torso. La marca ámbar **Revisar interacción** indica movimiento rápido sostenido dentro de la zona marcada con OpenCV. El aviso permite localizar un momento del video para revisión humana. La velocidad por sí sola tampoco distingue una acción cotidiana de un incidente.
 
 ## Ejecutar en Windows
 
@@ -24,9 +25,12 @@ Para producir un MP4 anotado sin la interfaz:
 ```powershell
 .\.venv\Scripts\python.exe detector.py
 .\.venv\Scripts\python.exe detector.py --caso 2 --video muestra.mp4 --salida analizado.mp4 --diagnostico cuadros.csv
+.\.venv\Scripts\python.exe interaction.py --video muestra.mp4 --salida interaccion.mp4 --diagnostico movimiento.csv
 ```
 
 La interfaz guarda el video anotado en `.demo/caso-1.mp4` o `.demo/caso-2.mp4`. El CSV opcional recoge los segundos, la presencia de rostro y manos, las distancias normalizadas y el estado de alerta por cuadro. Si cambia el encuadre, `--franja 0.30 0.57` permite ajustar el intervalo vertical admitido para la nariz del rostro que se sigue.
+
+En el Caso 3, elige un archivo de video local desde la interfaz o ábrelo con `demo.py --interaccion muestra.mp4`. El resultado se guarda en `.demo/caso-3.mp4`. En la consola, `--zona IZQ ARRIBA DER ABAJO` acepta coordenadas entre 0 y 1 y `--umbral` ajusta la velocidad en longitudes estimadas de torso por segundo. El CSV registra la velocidad, la visibilidad de los brazos y los avisos por cuadro.
 
 ## Cómo detecta la aproximación
 
