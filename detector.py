@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import time
 import urllib.request
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -65,6 +66,8 @@ def object_contours(frame, mouth, scale, case, hands):
     vertical = max(26, int(scale * 1.75))
     left, right = max(0, int(x) - horizontal), min(width, int(x) + horizontal)
     top, bottom = max(0, int(y) - vertical), min(height, int(y) + vertical)
+    if left >= right or top >= bottom:
+        return None, []
     roi = frame[top:bottom, left:right]
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     kernel = np.ones((3, 3), np.uint8)
@@ -122,39 +125,72 @@ def varied_object_masks(frame, roi, hsv, hands, kernel):
 def analyze(source, output, progress=lambda fraction: None, diagnostics=None,
             monitor_band=None, case=1):
     """Guarda una copia anotada y devuelve los intervalos detectados en segundos."""
+    return _analyze(source, output, progress, diagnostics, monitor_band, case)
+
+
+def analyze_camera(on_frame, stop, camera_index=0):
+    """Procesa la cámara con Caso 2 y entrega cuadros sin escribir un video."""
+    if not stop.is_set():
+        _analyze(camera_index, None, lambda fraction: None, None, (0.03, 0.86), 2, on_frame, stop)
+
+
+def confirmed(count, elapsed, duration, minimum, fps):
+    if fps is None:
+        return count >= minimum and elapsed >= duration
+    return count >= max(minimum, math.ceil(fps * duration))
+
+
+def _analyze(source, output, progress, diagnostics, monitor_band, case, on_frame=None, stop=None):
     if case not in (1, 2):
         raise ValueError("El caso debe ser 1 o 2.")
     if monitor_band is None:
         monitor_band = (0.30, 0.57) if case == 1 else (0.10, 0.72)
     if not 0 <= monitor_band[0] < monitor_band[1] <= 1:
         raise ValueError("La franja del rostro debe estar entre 0 y 1.")
-    source, output = Path(source), Path(output)
-    if source.resolve() == output.resolve():
-        raise ValueError("El video de entrada y el de salida deben ser archivos diferentes.")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(output.stem + ".part.mp4")
+    camera = on_frame is not None
+    temporary = None
+    if not camera:
+        source, output = Path(source), Path(output)
+        if source.resolve() == output.resolve():
+            raise ValueError("El video de entrada y el de salida deben ser archivos diferentes.")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = output.with_name(output.stem + ".part.mp4")
     tasks = mp.tasks.vision
-    capture = cv2.VideoCapture(str(source))
+    capture = cv2.VideoCapture(source if camera else str(source))
     writer = None
     events = []
     frame_index = 0
+    last_timestamp = -1
     close_frames = 0
+    first_evidence = 0.0
     active = None
     last_evidence = -math.inf
     last_hand_match = -math.inf
     hand_close_frames = 0
+    first_hand_near = 0.0
     last_hand_near = -math.inf
     hand_event = None
     tracked_center = None
     previous_nose = None
+    camera_start = None
+    missed_frames = 0
     succeeded = False
     try:
         if not capture.isOpened():
+            if camera:
+                raise RuntimeError("No se pudo abrir la cámara. Comprueba que Windows permita el acceso y que ninguna otra app la esté usando.")
             raise ValueError(f"No se pudo abrir el video {source.name}.")
-        fps = capture.get(cv2.CAP_PROP_FPS)
-        if not math.isfinite(fps) or fps <= 0:
-            raise ValueError("El video debe tener una frecuencia de cuadros válida.")
-        total = max(1, capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = None
+        total = 0
+        if camera:
+            capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        else:
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            if not math.isfinite(fps) or fps <= 0:
+                raise ValueError("El video debe tener una frecuencia de cuadros válida.")
+            total = max(1, capture.get(cv2.CAP_PROP_FRAME_COUNT))
         with ExitStack() as stack:
             options = {}
             for name in ("face_landmarker", "hand_landmarker"):
@@ -175,21 +211,37 @@ def analyze(source, output, progress=lambda fraction: None, diagnostics=None,
                 log = csv.writer(stack.enter_context(Path(diagnostics).open("w", newline="")))
                 log.writerow(("time", "face", "hands", "objects", "lip_dist", "hand_dist",
                               "evidence", "alert", "hand_notice"))
-            while True:
+            while stop is None or not stop.is_set():
                 ok, original = capture.read()
                 if not ok:
+                    if camera and not stop.is_set():
+                        missed_frames += 1
+                        close_frames = hand_close_frames = 0
+                        if missed_frames < 5:
+                            stop.wait(0.05)
+                            continue
+                        raise RuntimeError("Se perdió la imagen de la cámara. Vuelve a abrirla desde la demo.")
                     break
+                missed_frames = 0
+                if camera:
+                    captured_at = time.monotonic()
+                    if camera_start is None:
+                        camera_start = captured_at
+                    seconds = captured_at - camera_start
+                    original = cv2.flip(original, 1)
+                else:
+                    seconds = frame_index / fps
                 height, width = original.shape[:2]
                 ratio = min(1.0, 854 / max(width, height))
                 width, height = max(2, int(width * ratio) // 2 * 2), max(2, int(height * ratio) // 2 * 2)
                 frame = cv2.resize(original, (width, height), interpolation=cv2.INTER_AREA)
-                if writer is None:
+                if not camera and writer is None:
                     writer = cv2.VideoWriter(str(temporary), cv2.VideoWriter_fourcc(*"mp4v"),
                                              fps, (width, height))
                     if not writer.isOpened():
                         raise RuntimeError("OpenCV no pudo crear el video de salida.")
-                seconds = frame_index / fps
-                timestamp = max(frame_index, round(seconds * 1000))
+                timestamp = max(last_timestamp + 1, round(seconds * 1000))
+                last_timestamp = timestamp
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 faces = face_model.detect_for_video(
                     mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), timestamp).face_landmarks
@@ -251,13 +303,18 @@ def analyze(source, output, progress=lambda fraction: None, diagnostics=None,
                                 lip_distance, hand_distance, tracked_center, contour = closest
                         evidence = lip_distance < 0.43
                 if evidence:
+                    if close_frames == 0:
+                        first_evidence = seconds
                     close_frames += 1
                     last_evidence = seconds
                 else:
                     close_frames = 0
-                if active is None and close_frames >= max(2, math.ceil(fps * 0.10)):
+                object_started = active is None and confirmed(
+                    close_frames, seconds - first_evidence, 0.10, 2, fps)
+                if object_started:
                     active = Event(seconds, seconds)
-                    events.append(active)
+                    if not camera:
+                        events.append(active)
                 if active is not None:
                     if seconds - last_evidence > 0.25:
                         active = None
@@ -265,13 +322,17 @@ def analyze(source, output, progress=lambda fraction: None, diagnostics=None,
                         active.end = seconds
                 if case == 2:
                     if hand_near and active is None and not evidence:
+                        if hand_close_frames == 0:
+                            first_hand_near = seconds
                         last_hand_near = seconds
                         hand_close_frames += 1
                     else:
                         hand_close_frames = 0
-                    if hand_event is None and hand_close_frames >= max(3, math.ceil(fps * 0.18)):
+                    if hand_event is None and confirmed(
+                            hand_close_frames, seconds - first_hand_near, 0.18, 3, fps):
                         hand_event = Event(seconds, seconds, "mano")
-                        events.append(hand_event)
+                        if not camera:
+                            events.append(hand_event)
                     if hand_event is not None:
                         if active is not None or seconds - last_hand_near > 0.18:
                             hand_event = None
@@ -279,23 +340,29 @@ def analyze(source, output, progress=lambda fraction: None, diagnostics=None,
                             hand_event.end = seconds
                 annotate(frame, seconds, lips, region, contour, fingertips, active is not None,
                          evidence, hand_event is not None)
-                writer.write(frame)
+                if camera:
+                    kind = "objeto" if active else "mano" if hand_event else None
+                    on_frame(frame, seconds, kind, object_started)
+                else:
+                    writer.write(frame)
                 if log:
                     log.writerow((round(seconds, 3), int(face is not None), len(hands), len(objects),
                                   round(lip_distance, 2), round(hand_distance, 2),
                                   int(evidence), int(active is not None), int(hand_event is not None)))
                 frame_index += 1
-                if frame_index % 6 == 0:
+                if not camera and frame_index % 6 == 0:
                     progress(min(0.99, frame_index / total))
-        if frame_index == 0:
+        if not camera and frame_index == 0:
             raise ValueError("El video no contiene cuadros que se puedan leer.")
         succeeded = True
     finally:
         capture.release()
         if writer is not None:
             writer.release()
-        if not succeeded:
+        if temporary is not None and not succeeded:
             temporary.unlink(missing_ok=True)
+    if camera:
+        return
     temporary.replace(output)
     progress(1)
     return events

@@ -6,13 +6,14 @@ import queue
 import threading
 import time
 import tkinter as tk
+from contextlib import suppress
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import cv2
 from PIL import Image, ImageTk
 
-from detector import CACHE, SAMPLE, SAMPLE_URL, analyze, download
+from detector import CACHE, ROOT, SAMPLE, SAMPLE_URL, analyze, analyze_camera, download
 
 NAVY = "#132220"
 PAPER = "#f2f6f1"
@@ -39,6 +40,9 @@ class Demo:
         self.generation = 0
         self.updating_seek = False
         self.messages = queue.Queue()
+        self.camera_frames = queue.Queue(maxsize=1)
+        self.camera_stop = None
+        self.closing = False
         self.status = tk.StringVar(value="Preparando el video de prueba…")
         self.clock = tk.StringVar(value="00.00 / 00.00 s")
 
@@ -47,7 +51,7 @@ class Demo:
         width = min(1090, root.winfo_screenwidth() - 70)
         height = min(790, root.winfo_screenheight() - 120)
         root.geometry(f"{width}x{height}")
-        root.minsize(690, 520)
+        root.minsize(790, 520)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         style = ttk.Style()
@@ -64,6 +68,9 @@ class Demo:
                  fg=MUTED, padx=14).pack(side="left", pady=(9, 0))
         self.open_button = self.button(header, "Abrir otro video", self.choose_video, NAVY, "#fff")
         self.open_button.pack(side="right")
+        self.camera_button = self.button(header, "Cámara en vivo", self.toggle_camera, MINT, NAVY)
+        self.camera_button.pack(side="right", padx=(0, 8))
+        self.camera_button.configure(state="disabled")
         self.sample_button = self.button(header, "Caso 1 · Video original", self.open_sample,
                                          "#dcece3", NAVY)
         self.sample_button.pack(side="right", padx=(0, 8))
@@ -113,6 +120,7 @@ class Demo:
         tk.Label(panel, text="Cian · labios y contorno\nVerde · puntos de los dedos\n"
                              "Rojo · posible objeto\nÁmbar · revisar acercamiento de mano",
                  justify="left", bg="#fff", fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
+        self.test_alarm = self.button(panel, "Probar sonido", self.play_alarm, "#dcece3", NAVY)
 
         footer = tk.Label(root, text="OpenCV + MediaPipe  •  Prototipo de apoyo a la supervisión",
                           anchor="w", bg=PAPER, fg=MUTED, padx=25, pady=8,
@@ -146,6 +154,7 @@ class Demo:
         self.draw()
         self.open_button.configure(state="disabled")
         self.sample_button.configure(state="disabled")
+        self.camera_button.configure(state="disabled")
         self.play_button.configure(state="disabled")
         self.restart_button.configure(state="disabled")
         self.seek.state(["disabled"])
@@ -171,6 +180,90 @@ class Demo:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def toggle_camera(self):
+        if self.camera_stop is not None:
+            self.camera_stop.set()
+            self.camera_button.configure(text="Deteniendo…", state="disabled")
+            return
+
+        self.pause()
+        self.file_caption = self.case_label.cget("text")
+        self.file_status = self.status.get()
+        self.camera_stop = stop = threading.Event()
+        self.frame = None
+        for button in (self.open_button, self.sample_button, self.play_button, self.restart_button):
+            button.configure(state="disabled")
+        self.seek.state(["disabled"])
+        self.camera_button.configure(text="Detener cámara")
+        self.case_label.configure(text="Caso 2 · Cámara en vivo")
+        self.signal.configure(text="Abriendo cámara…", bg="#e4eee7", fg=MUTED)
+        self.status.set("Coloca la cara y el objeto dentro de la imagen. El aviso rojo tiene sonido.")
+        self.clock.set("EN VIVO")
+        self.progress.pack_forget()
+        for item in self.event_panel.winfo_children():
+            item.pack_forget()
+        self.test_alarm.pack(anchor="w", pady=(8, 0))
+        self.draw()
+
+        def on_frame(frame, seconds, kind, object_started):
+            if stop.is_set():
+                return
+            with suppress(queue.Empty):
+                self.camera_frames.get_nowait()
+            self.camera_frames.put_nowait((frame, seconds, kind))
+            if object_started:
+                self.messages.put(("camera_alert", None))
+
+        def run():
+            error = None
+            try:
+                analyze_camera(on_frame, stop)
+            except Exception as exc:
+                error = str(exc)
+            finally:
+                self.messages.put(("camera_done", error))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def play_alarm(self):
+        import winsound
+
+        try:
+            winsound.PlaySound(str(ROOT / "alerta.wav"),
+                               winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except RuntimeError:
+            self.root.bell()
+
+    def finish_camera(self, error):
+        self.camera_stop = None
+        with suppress(queue.Empty):
+            self.camera_frames.get_nowait()
+        if self.closing:
+            self.close()
+            return
+        self.test_alarm.pack_forget()
+        self.camera_button.configure(text="Cámara en vivo", state="normal")
+        self.open_button.configure(state="normal")
+        self.sample_button.configure(state="normal")
+        self.case_label.configure(text=self.file_caption)
+        self.status.set(self.file_status)
+        self.progress.pack(before=self.event_panel, fill="x", pady=4)
+        for item in self.event_panel.winfo_children():
+            if self.events:
+                item.pack(fill="x")
+        if self.capture is not None:
+            self.play_button.configure(state="normal")
+            self.restart_button.configure(state="normal")
+            self.seek.state(["!disabled"])
+            self.show_frame(self.index)
+        else:
+            self.frame = None
+            self.signal.configure(text="Cámara detenida", bg="#e4eee7", fg=MUTED)
+            self.clock.set("00.00 / 00.00 s")
+            self.draw()
+        if error:
+            messagebox.showerror("Guardería · Cámara", error)
+
     def poll(self):
         while True:
             try:
@@ -184,10 +277,23 @@ class Demo:
             elif kind == "error":
                 self.open_button.configure(state="normal")
                 self.sample_button.configure(state="normal")
+                self.camera_button.configure(state="normal")
                 self.status.set(data)
                 self.signal.configure(text="Análisis interrumpido", fg=CORAL)
                 messagebox.showerror("Guardería", data)
-        self.root.after(70, self.poll)
+            elif kind == "camera_alert" and self.camera_stop is not None and not self.camera_stop.is_set():
+                self.play_alarm()
+            elif kind == "camera_done":
+                self.finish_camera(data)
+                if self.closing:
+                    return
+        if self.camera_stop is not None and not self.camera_stop.is_set():
+            with suppress(queue.Empty):
+                self.frame, seconds, kind = self.camera_frames.get_nowait()
+                self.clock.set(f"EN VIVO · {seconds:05.2f} s")
+                self.update_signal(kind)
+                self.draw()
+        self.root.after(35 if self.camera_stop is not None else 70, self.poll)
 
     def load(self, output, events):
         if self.capture is not None:
@@ -198,7 +304,8 @@ class Demo:
         self.total = int(self.capture.get(cv2.CAP_PROP_FRAME_COUNT))
         self.seek.configure(to=max(1, self.total - 1))
         self.seek.state(["!disabled"])
-        for button in (self.open_button, self.sample_button, self.play_button, self.restart_button):
+        for button in (self.open_button, self.sample_button, self.camera_button,
+                       self.play_button, self.restart_button):
             button.configure(state="normal")
         count = len(events)
         self.status.set(f"{count} {'evento marcado' if count == 1 else 'eventos marcados'}. "
@@ -242,13 +349,16 @@ class Demo:
         self.updating_seek = False
         active = next((event for event in self.events if event.start - 0.001 <= seconds
                        <= event.end + 0.001), None)
-        if active and active.kind == "objeto":
+        self.update_signal(active.kind if active else None)
+        self.draw()
+
+    def update_signal(self, kind):
+        if kind == "objeto":
             self.signal.configure(text="Posible objeto cerca de la boca", bg="#ffe9e5", fg=CORAL)
-        elif active:
+        elif kind == "mano":
             self.signal.configure(text="Revisar mano cerca de la boca", bg="#fff1d1", fg=AMBER)
         else:
             self.signal.configure(text="Sin alerta activa", bg="#e4eee7", fg=MUTED)
-        self.draw()
 
     def draw(self):
         width, height = self.screen.winfo_width(), self.screen.winfo_height()
@@ -305,6 +415,10 @@ class Demo:
             self.root.after(max(12, round(500 / self.fps)), self.tick, generation)
 
     def close(self):
+        if self.camera_stop is not None:
+            self.closing = True
+            self.camera_stop.set()
+            return
         if self.capture is not None:
             self.capture.release()
         self.root.destroy()

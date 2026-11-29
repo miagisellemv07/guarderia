@@ -18,6 +18,15 @@ La ventana abre directamente el **Caso 2** con un clip de 10 segundos. Después 
 
 Si la descarga automática de `input.mp4` falla, descarga el video desde su página de Pexels y ábrelo con **Abrir otro video**. También puedes guardarlo como `.demo/input.mp4` dentro del repositorio para que se cargue al iniciar.
 
+## Cámara en vivo y sonido
+
+1. Abre `iniciar.cmd` y elige **Cámara en vivo** cuando termine de cargar la demo.
+2. Colócate frente a la cámara con buena luz. Para la prueba, acerca un objeto grande y visible a los labios, con la mano dentro del encuadre.
+3. Si aparece una alerta roja, la computadora reproduce un tono al inicio del evento. El aviso ámbar solo se muestra en pantalla. Usa **Probar sonido** para comprobar el volumen.
+4. Pulsa **Detener cámara** para soltar la cámara y volver al video que estabas viendo.
+
+El modo en vivo usa la cámara predeterminada del equipo. Procesa la imagen localmente y funciona como vista previa, sin crear un archivo de video. Si Windows no permite abrirla, revisa el acceso a la cámara para aplicaciones de escritorio y cierra cualquier otra aplicación que la esté usando.
+
 ## Ejecución manual
 
 Si prefieres preparar el entorno desde una terminal, ejecuta estos comandos en la carpeta del repositorio.
