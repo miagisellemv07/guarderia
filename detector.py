@@ -36,11 +36,14 @@ def download(url: str, destination: Path) -> Path:
         return destination
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".part")
+    request = urllib.request.Request(url, headers={"User-Agent": "Guarderia-Demo/1.0"})
     try:
-        with urllib.request.urlopen(url, timeout=45) as response, temporary.open("wb") as output:
+        with urllib.request.urlopen(request, timeout=45) as response, temporary.open("wb") as output:
             while chunk := response.read(128 * 1024):
                 output.write(chunk)
         temporary.replace(destination)
+    except OSError as error:
+        raise RuntimeError(f"No se pudo descargar {destination.name}. {error}") from error
     finally:
         temporary.unlink(missing_ok=True)
     return destination

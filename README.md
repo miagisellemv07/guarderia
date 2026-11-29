@@ -16,6 +16,8 @@ También puedes abrir `iniciar.cmd` con doble clic desde la carpeta clonada. El 
 
 La ventana abre directamente el **Caso 2** con un clip de 10 segundos. Después del análisis se detiene en la primera detección. Pulsa **Volver al inicio** y **Reproducir** para ver el clip completo, o selecciona un evento en el panel para saltar a ese momento. **Abrir otro video** analiza un archivo local con el Caso 2. **Caso 1 · Video original** abre la misma muestra con el perfil específico para la pieza azul.
 
+Si la descarga automática de `input.mp4` falla, descarga el video desde su página de Pexels y ábrelo con **Abrir otro video**. También puedes guardarlo como `.demo/input.mp4` dentro del repositorio para que se cargue al iniciar.
+
 ## Ejecución manual
 
 Si prefieres preparar el entorno desde una terminal, ejecuta estos comandos en la carpeta del repositorio.
