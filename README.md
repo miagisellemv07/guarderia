@@ -2,15 +2,23 @@
 
 Prototipo de visión artificial que marca acercamientos entre una mano, un posible objeto y la boca de una persona en la zona vigilada. Apoya la observación de quien supervisa.
 
-## Casos
+## Inicio rápido en Windows
 
-- **Caso 1 · Video original**. Usa el clip de 10 segundos con un niño, un adulto y una pieza azul. El perfil de detección azul corresponde a la versión etiquetada como `caso-1`.
-- **Caso 2 · Abrir otro video**. Busca contornos de objetos coloreados, claros y oscuros cerca de los dedos. La marca roja indica un **posible objeto**. La marca ámbar indica un **acercamiento de mano para revisar** cuando no hay un contorno de objeto asociado.
-- **Caso 3 · Interacción**. Usa MediaPipe Pose para seguir hombros, codos y muñecas. Estima el movimiento de cada muñeca respecto de los hombros y lo normaliza por el tamaño del torso. La marca ámbar **Revisar interacción** indica movimiento rápido sostenido dentro de la zona marcada con OpenCV. El aviso permite localizar un momento del video para revisión humana. La velocidad por sí sola tampoco distingue una acción cotidiana de un incidente.
+Necesitas Git, **Python 3.13 de 64 bits** con el iniciador `py` de Windows y acceso a este repositorio privado. La primera ejecución requiere conexión a Internet para instalar dependencias y descargar los modelos de MediaPipe y el video de muestra.
 
-## Ejecutar en Windows
+```powershell
+git clone https://github.com/miagisellemv07/guarderia.git
+cd guarderia
+.\iniciar.cmd
+```
 
-Desde la carpeta del repositorio, con Python 3.13 de 64 bits:
+También puedes abrir `iniciar.cmd` con doble clic desde la carpeta clonada. El iniciador crea `.venv` e instala las dependencias allí. Los modelos y el video de muestra se conservan localmente para las siguientes ejecuciones.
+
+La ventana abre directamente el **Caso 2** con un clip de 10 segundos. Después del análisis se detiene en la primera detección. Pulsa **Volver al inicio** y **Reproducir** para ver el clip completo, o selecciona un evento en el panel para saltar a ese momento. **Abrir otro video** analiza un archivo local con el Caso 2. **Caso 1 · Video original** abre la misma muestra con el perfil específico para la pieza azul.
+
+## Ejecución manual
+
+Si prefieres preparar el entorno desde una terminal, ejecuta estos comandos en la carpeta del repositorio.
 
 ```powershell
 py -3.13 -m venv .venv
@@ -18,19 +26,14 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe demo.py
 ```
 
-La primera ejecución descarga los modelos de MediaPipe y el video de muestra. Tras analizar el clip, la ventana se detiene en el primer evento. **Volver al inicio** y **Reproducir** muestran la secuencia completa. Selecciona un evento en el panel para saltar a ese momento. **Caso 1 · Video original** vuelve a cargar la muestra.
-
-Para producir un MP4 anotado sin la interfaz:
+Para producir un MP4 anotado desde la terminal con el Caso 2, usa el video de muestra o proporciona un archivo local.
 
 ```powershell
-.\.venv\Scripts\python.exe detector.py
+.\.venv\Scripts\python.exe detector.py --caso 2
 .\.venv\Scripts\python.exe detector.py --caso 2 --video muestra.mp4 --salida analizado.mp4 --diagnostico cuadros.csv
-.\.venv\Scripts\python.exe interaction.py --video muestra.mp4 --salida interaccion.mp4 --diagnostico movimiento.csv
 ```
 
-La interfaz guarda el video anotado en `.demo/caso-1.mp4` o `.demo/caso-2.mp4`. El CSV opcional recoge los segundos, la presencia de rostro y manos, las distancias normalizadas y el estado de alerta por cuadro. Si cambia el encuadre, `--franja 0.30 0.57` permite ajustar el intervalo vertical admitido para la nariz del rostro que se sigue.
-
-En el Caso 3, elige un archivo de video local desde la interfaz o ábrelo con `demo.py --interaccion muestra.mp4`. El resultado se guarda en `.demo/caso-3.mp4`. En la consola, `--zona IZQ ARRIBA DER ABAJO` acepta coordenadas entre 0 y 1 y `--umbral` ajusta la velocidad en longitudes estimadas de torso por segundo. El CSV registra la velocidad, la visibilidad de los brazos y los avisos por cuadro.
+La interfaz guarda un MP4 anotado sin audio en `.demo/caso-1.mp4` o `.demo/caso-2.mp4`. El CSV opcional recoge los segundos, la presencia de rostro y manos, las distancias normalizadas y el estado de alerta por cuadro. Si cambia el encuadre, `--franja 0.30 0.57` permite ajustar el intervalo vertical admitido para la nariz del rostro que se sigue.
 
 ## Cómo detecta la aproximación
 
@@ -41,4 +44,6 @@ En el Caso 3, elige un archivo de video local desde la interfaz o ábrelo con `d
 
 El análisis sigue a una persona por vez. La precisión depende de la visibilidad de los dedos y los labios y del contraste de la pieza con la mano y el fondo. El aviso estima cercanía en la imagen. La supervisión y la identificación del peligro corresponden a la persona que revisa el evento.
 
-Video de prueba: [Kid Putting Toys in Mouth, Keira Burton en Pexels](https://www.pexels.com/video/kid-putting-toys-in-mouth-6622671/).
+La marca roja indica un **posible objeto cerca de la boca**. La marca ámbar invita a **revisar el acercamiento de la mano** cuando falta evidencia visual del objeto.
+
+Video de prueba de Keira Burton. [Kid Putting Toys in Mouth, Pexels](https://www.pexels.com/video/kid-putting-toys-in-mouth-6622671/).
